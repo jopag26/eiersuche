@@ -91,15 +91,18 @@ h1 + p {
   gap: 0;
   width: 100vw;
   height: 100vh;
+  overflow: hidden;
+  justify-content: flex-start;
 }
 
 #hud {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 10px 20px;
+  padding: 8px 20px;
   background: rgba(0,0,0,0.45);
   width: 100%;
+  flex-shrink: 0;
   font-size: 1.1rem;
   z-index: 10;
 }
@@ -115,10 +118,18 @@ h1 + p {
   opacity: 0.9;
 }
 
+#canvas-wrapper {
+  flex: 1;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  overflow: hidden;
+  width: 100%;
+}
+
 #game-canvas {
   display: block;
-  flex: 1;
-  width: 100%;
+  transform-origin: top left;
 }
 
 /* End screen */

@@ -356,6 +356,17 @@ function loop(ts) {
   animId = requestAnimationFrame(loop);
 }
 
+function scaleCanvas() {
+  if (!canvas) return;
+  const wrapper = document.getElementById('canvas-wrapper');
+  const scaleX = wrapper.clientWidth / (COLS * TILE);
+  const scaleY = wrapper.clientHeight / (ROWS * TILE);
+  const scale = Math.min(scaleX, scaleY);
+  const offsetX = (wrapper.clientWidth - COLS * TILE * scale) / 2;
+  const offsetY = (wrapper.clientHeight - ROWS * TILE * scale) / 2;
+  canvas.style.transform = `translate(${offsetX}px, ${offsetY}px) scale(${scale})`;
+}
+
 function startGame(count) {
   playerCount = count;
   document.getElementById('menu-screen').classList.add('hidden');
@@ -367,6 +378,7 @@ function startGame(count) {
   canvas.width = COLS * TILE;
   canvas.height = ROWS * TILE;
   ctx = canvas.getContext('2d');
+  scaleCanvas();
 
   const p2hud = document.getElementById('p2-hud');
   if (count === 2) p2hud.classList.remove('hidden');
@@ -396,3 +408,4 @@ document.getElementById('btn-restart').addEventListener('click', () => {
   document.getElementById('end-screen').classList.add('hidden');
   document.getElementById('menu-screen').classList.remove('hidden');
 });
+window.addEventListener('resize', scaleCanvas);
