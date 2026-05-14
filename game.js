@@ -4,6 +4,8 @@ const ROWS = 16;
 const TOTAL_EGGS = 10;
 const PLAYER_SPEED = 3;
 const GAME_DURATION = 30;
+const CHICKEN_DURATION = 30;
+const CHICKEN_SPEED = 2.2;
 
 const COLORS = {
   grass:      '#4a8c2a',
@@ -30,6 +32,12 @@ let gardenObjects = [];
 let gameRunning = false;
 let timeLeft = GAME_DURATION;
 let lastTimestamp = null;
+
+// Phase: 'eggs' oder 'chicken'
+let gamePhase = 'eggs';
+let chicken = null;
+let chickenCaught = false; // bei 2 Spielern: welcher hat gefangen
+let chickenCaughtBy = -1;
 
 // --- Layout ---
 const GARDEN = [];
@@ -83,6 +91,156 @@ function spawnEggs() {
       bob: Math.random() * Math.PI * 2,
     });
   }
+}
+
+function spawnChicken() {
+  // Spawn auf einem freien Grasfeld, weit von Spielern
+  const freeCells = [];
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      if (GARDEN[r][c] === 'g') {
+        const blocked = gardenObjects.some(o => o.r === r && o.c === c);
+        if (!blocked) freeCells.push({ r, c });
+      }
+    }
+  }
+  shuffle(freeCells);
+  const cell = freeCells[0];
+  chicken = {
+    x: cell.c * TILE + TILE / 2,
+    y: cell.r * TILE + TILE / 2,
+    dx: (Math.random() - 0.5) * 2,
+    dy: (Math.random() - 0.5) * 2,
+    dirTimer: 0,
+    dirInterval: 1.2 + Math.random(),
+    wingAnim: 0,
+    scared: false,
+  };
+  // Normalise direction
+  const len = Math.hypot(chicken.dx, chicken.dy) || 1;
+  chicken.dx = (chicken.dx / len) * CHICKEN_SPEED;
+  chicken.dy = (chicken.dy / len) * CHICKEN_SPEED;
+}
+
+function updateChicken(dt, players) {
+  if (!chicken) return;
+  chicken.wingAnim += dt * 8;
+  chicken.dirTimer += dt;
+
+  // Neue Richtung wenn Zeit abgelaufen oder Wand in Sicht
+  const margin = 20;
+  const nearWall = chicken.x < margin || chicken.x > COLS * TILE - margin ||
+                   chicken.y < margin || chicken.y > ROWS * TILE - margin;
+
+  if (chicken.dirTimer > chicken.dirInterval || nearWall) {
+    chicken.dirTimer = 0;
+    chicken.dirInterval = 0.8 + Math.random() * 1.5;
+
+    // Weg von Spielern fliehen
+    let fx = 0, fy = 0;
+    for (const p of players) {
+      const dx = chicken.x - p.x;
+      const dy = chicken.y - p.y;
+      const dist = Math.hypot(dx, dy) || 1;
+      if (dist < 120) {
+        fx += dx / dist;
+        fy += dy / dist;
+        chicken.scared = true;
+      }
+    }
+    if (fx === 0 && fy === 0) {
+      chicken.scared = false;
+      // Zufällige Richtung
+      const angle = Math.random() * Math.PI * 2;
+      fx = Math.cos(angle);
+      fy = Math.sin(angle);
+    }
+    const len = Math.hypot(fx, fy) || 1;
+    const speed = chicken.scared ? CHICKEN_SPEED * 1.6 : CHICKEN_SPEED;
+    chicken.dx = (fx / len) * speed;
+    chicken.dy = (fy / len) * speed;
+  }
+
+  let nx = chicken.x + chicken.dx;
+  let ny = chicken.y + chicken.dy;
+  const pad = 18;
+  if (nx < pad || nx > COLS * TILE - pad) { chicken.dx *= -1; nx = chicken.x + chicken.dx; }
+  if (ny < pad || ny > ROWS * TILE - pad) { chicken.dy *= -1; ny = chicken.y + chicken.dy; }
+
+  // Hindernisse ausweichen
+  const blocked = gardenObjects.some(o => {
+    const ox = o.c * TILE + TILE / 2;
+    const oy = o.r * TILE + TILE / 2;
+    return Math.abs(nx - ox) < 22 && Math.abs(ny - oy) < 22;
+  });
+  if (!blocked) {
+    chicken.x = nx;
+    chicken.y = ny;
+  } else {
+    chicken.dx *= -1;
+    chicken.dy *= -1;
+  }
+}
+
+function drawChicken(t) {
+  if (!chicken) return;
+  const x = chicken.x;
+  const y = chicken.y;
+  const wing = Math.sin(chicken.wingAnim) * 5;
+  const facing = chicken.dx >= 0 ? 1 : -1;
+
+  // Schatten
+  ctx.fillStyle = COLORS.shadow;
+  ctx.beginPath();
+  ctx.ellipse(x + 2, y + 16, 14, 5, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Flügel
+  ctx.fillStyle = '#e8c87a';
+  ctx.beginPath();
+  ctx.ellipse(x - facing * 6, y + 2 + wing, 10, 6, facing * 0.4, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Körper
+  ctx.fillStyle = '#f5e0a0';
+  ctx.beginPath();
+  ctx.ellipse(x, y + 4, 14, 12, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Kopf
+  ctx.fillStyle = '#f5e0a0';
+  ctx.beginPath();
+  ctx.arc(x + facing * 10, y - 6, 9, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Kamm
+  ctx.fillStyle = '#e74c3c';
+  ctx.beginPath();
+  ctx.arc(x + facing * 10, y - 14, 4, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Schnabel
+  ctx.fillStyle = '#f39c12';
+  ctx.beginPath();
+  ctx.moveTo(x + facing * 18, y - 6);
+  ctx.lineTo(x + facing * 14, y - 4);
+  ctx.lineTo(x + facing * 14, y - 8);
+  ctx.closePath();
+  ctx.fill();
+
+  // Auge
+  ctx.fillStyle = '#222';
+  ctx.beginPath();
+  ctx.arc(x + facing * 12, y - 8, 2, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Beine
+  ctx.strokeStyle = '#f39c12';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(x - 4, y + 14); ctx.lineTo(x - 4, y + 20);
+  ctx.moveTo(x + 4, y + 14); ctx.lineTo(x + 4, y + 20);
+  ctx.stroke();
 }
 
 function shuffle(arr) {
@@ -306,8 +464,16 @@ function updateHUD() {
   if (players.length > 1) {
     document.getElementById('p2-score').textContent = players[1].score;
   }
-  const remaining = eggs.filter(e => !e.collected).length;
-  document.getElementById('egg-count').textContent = remaining;
+
+  if (gamePhase === 'eggs') {
+    const remaining = eggs.filter(e => !e.collected).length;
+    document.getElementById('egg-count').textContent = remaining;
+    document.getElementById('eggs-left').style.display = '';
+    document.getElementById('phase-label').textContent = '🥚 Eiersuche';
+  } else {
+    document.getElementById('eggs-left').style.display = 'none';
+    document.getElementById('phase-label').textContent = '🐔 Huhn fangen!';
+  }
 
   const secs = Math.ceil(timeLeft);
   document.getElementById('timer-count').textContent = secs;
@@ -316,8 +482,26 @@ function updateHUD() {
   else timerEl.classList.remove('urgent');
 }
 
-function checkWin() {
-  return eggs.every(e => e.collected);
+function startChickenPhase() {
+  gamePhase = 'chicken';
+  timeLeft = CHICKEN_DURATION;
+  lastTimestamp = null;
+  chickenCaught = false;
+  chickenCaughtBy = -1;
+  spawnChicken();
+}
+
+function checkChickenCatch() {
+  if (!chicken || chickenCaught) return;
+  for (let i = 0; i < players.length; i++) {
+    const p = players[i];
+    const dist = Math.hypot(p.x - chicken.x, p.y - chicken.y);
+    if (dist < 26) {
+      chickenCaught = true;
+      chickenCaughtBy = i;
+      if (players.length > 1) players[i].score += 3; // Bonuspunkte im 2-Spieler-Modus
+    }
+  }
 }
 
 function showEndScreen() {
@@ -329,14 +513,21 @@ function showEndScreen() {
 
   const result = document.getElementById('result-text');
   if (players.length === 1) {
-    result.innerHTML = `Du hast <strong>${players[0].score}</strong> Eier gesammelt! 🥚`;
+    const caught = chickenCaught ? ' + Huhn gefangen! 🐔' : ' Huhn entkommen... 🐔';
+    result.innerHTML = `Du hast <strong>${players[0].score}</strong> Eier gesammelt!${caught}`;
   } else {
     const s1 = players[0].score, s2 = players[1].score;
+    let chickenLine = '';
+    if (chickenCaught) {
+      chickenLine = `<br>🐔 Huhn gefangen von <strong>Spieler ${chickenCaughtBy + 1}</strong>! (+3 Punkte)`;
+    } else {
+      chickenLine = `<br>🐔 Das Huhn ist entkommen!`;
+    }
     let winner;
     if (s1 > s2) winner = `<strong>Spieler 1</strong> gewinnt! 🎉`;
     else if (s2 > s1) winner = `<strong>Spieler 2</strong> gewinnt! 🎉`;
     else winner = `Unentschieden! 🤝`;
-    result.innerHTML = `Spieler 1: <strong>${s1}</strong> Eier &nbsp;|&nbsp; Spieler 2: <strong>${s2}</strong> Eier<br>${winner}`;
+    result.innerHTML = `Spieler 1: <strong>${s1}</strong> &nbsp;|&nbsp; Spieler 2: <strong>${s2}</strong>${chickenLine}<br>${winner}`;
   }
 }
 
@@ -344,9 +535,11 @@ function showEndScreen() {
 function loop(ts) {
   if (!gameRunning) return;
   const t = ts / 1000;
+  let dt = 0;
 
   if (lastTimestamp !== null) {
-    timeLeft -= (ts - lastTimestamp) / 1000;
+    dt = (ts - lastTimestamp) / 1000;
+    timeLeft -= dt;
     if (timeLeft < 0) timeLeft = 0;
   }
   lastTimestamp = ts;
@@ -354,20 +547,35 @@ function loop(ts) {
   handleInput();
   for (const p of players) {
     movePlayer(p);
-    checkEggPickup(p);
+    if (gamePhase === 'eggs') checkEggPickup(p);
   }
+
+  if (gamePhase === 'eggs') {
+    const allCollected = eggs.every(e => e.collected);
+    if (allCollected || timeLeft <= 0) {
+      startChickenPhase();
+    }
+  } else if (gamePhase === 'chicken') {
+    updateChicken(dt, players);
+    checkChickenCatch();
+    if (chickenCaught || timeLeft <= 0) {
+      showEndScreen();
+      return;
+    }
+  }
+
   updateHUD();
 
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   drawGarden();
   drawObjects();
-  for (const egg of eggs) drawEgg(egg, t);
+  if (gamePhase === 'eggs') {
+    for (const egg of eggs) drawEgg(egg, t);
+  } else {
+    drawChicken(t);
+  }
   for (let i = 0; i < players.length; i++) drawPlayer(players[i], i);
 
-  if (checkWin() || timeLeft <= 0) {
-    showEndScreen();
-    return;
-  }
   animId = requestAnimationFrame(loop);
 }
 
@@ -405,6 +613,10 @@ function startGame(count) {
   document.getElementById('p2-score').textContent = 0;
   document.getElementById('egg-count').textContent = TOTAL_EGGS;
 
+  gamePhase = 'eggs';
+  chicken = null;
+  chickenCaught = false;
+  chickenCaughtBy = -1;
   timeLeft = GAME_DURATION;
   lastTimestamp = null;
   gameRunning = true;

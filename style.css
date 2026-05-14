@@ -113,15 +113,28 @@ h1 + p {
   gap: 6px;
 }
 
-#eggs-left {
+#hud-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+#phase-label {
   font-size: 1rem;
+  font-weight: bold;
   opacity: 0.9;
+  letter-spacing: 0.5px;
+}
+
+#eggs-left {
+  font-size: 0.95rem;
+  opacity: 0.85;
 }
 
 #timer-display {
   font-size: 1.1rem;
   font-weight: bold;
-  margin-left: 16px;
 }
 
 #timer-display.urgent {
