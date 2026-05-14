@@ -1,0 +1,398 @@
+const TILE = 40;
+const COLS = 24;
+const ROWS = 16;
+const TOTAL_EGGS = 20;
+const PLAYER_SPEED = 3;
+
+const COLORS = {
+  grass:      '#4a8c2a',
+  grassDark:  '#3d7520',
+  path:       '#c8a55a',
+  tree:       '#2d5a1b',
+  treeTrunk:  '#6b3d12',
+  flower:     '#ff69b4',
+  flowerYel:  '#ffe44d',
+  bush:       '#2a6e14',
+  egg:        '#fff8e1',
+  eggSpot:    '#f0c040',
+  p1:         '#e74c3c',
+  p2:         '#3498db',
+  shadow:     'rgba(0,0,0,0.18)',
+};
+
+let canvas, ctx, animId;
+let playerCount = 1;
+let keys = {};
+let players = [];
+let eggs = [];
+let gardenObjects = [];
+let gameRunning = false;
+
+// --- Layout ---
+const GARDEN = [];
+for (let r = 0; r < ROWS; r++) {
+  GARDEN.push(new Array(COLS).fill('g'));
+}
+// Wege
+for (let c = 0; c < COLS; c++) { GARDEN[7][c] = 'p'; GARDEN[8][c] = 'p'; }
+for (let r = 0; r < ROWS; r++) { GARDEN[r][11] = 'p'; GARDEN[r][12] = 'p'; }
+
+function buildGardenObjects() {
+  gardenObjects = [];
+  const treePositions = [
+    [1,1],[1,3],[2,5],[3,1],[4,3],
+    [1,14],[2,16],[3,18],[1,20],[3,22],
+    [10,1],[11,3],[12,5],[13,1],[14,3],
+    [10,14],[11,16],[12,18],[13,20],[14,22],
+  ];
+  for (const [r, c] of treePositions) {
+    if (GARDEN[r] && GARDEN[r][c] === 'g') gardenObjects.push({ type: 'tree', r, c });
+  }
+  const bushPos = [
+    [5,2],[6,4],[5,6],[9,2],[9,4],[9,6],
+    [5,15],[6,17],[5,19],[9,15],[9,17],[9,19],
+    [11,2],[12,4],[11,6],[14,2],[14,4],[14,6],
+    [11,15],[12,17],[11,19],[14,15],[14,17],[14,19],
+  ];
+  for (const [r, c] of bushPos) {
+    if (GARDEN[r] && GARDEN[r][c] === 'g') gardenObjects.push({ type: 'bush', r, c });
+  }
+}
+
+function spawnEggs() {
+  eggs = [];
+  const freeCells = [];
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      if (GARDEN[r][c] === 'g') {
+        const blocked = gardenObjects.some(o => o.r === r && o.c === c);
+        if (!blocked) freeCells.push({ r, c });
+      }
+    }
+  }
+  shuffle(freeCells);
+  for (let i = 0; i < Math.min(TOTAL_EGGS, freeCells.length); i++) {
+    const { r, c } = freeCells[i];
+    eggs.push({
+      x: c * TILE + TILE / 2,
+      y: r * TILE + TILE / 2,
+      collected: false,
+      bob: Math.random() * Math.PI * 2,
+    });
+  }
+}
+
+function shuffle(arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+}
+
+function makePlayers(count) {
+  players = [
+    {
+      x: 6 * TILE + TILE / 2,
+      y: 7 * TILE + TILE / 2,
+      color: COLORS.p1,
+      score: 0,
+      dx: 0, dy: 0,
+      face: 1,
+    }
+  ];
+  if (count === 2) {
+    players.push({
+      x: 17 * TILE + TILE / 2,
+      y: 7 * TILE + TILE / 2,
+      color: COLORS.p2,
+      score: 0,
+      dx: 0, dy: 0,
+      face: -1,
+    });
+  }
+}
+
+// --- Drawing ---
+function drawTile(r, c) {
+  const type = GARDEN[r][c];
+  const x = c * TILE, y = r * TILE;
+  if (type === 'g') {
+    ctx.fillStyle = (r + c) % 2 === 0 ? COLORS.grass : COLORS.grassDark;
+  } else {
+    ctx.fillStyle = COLORS.path;
+  }
+  ctx.fillRect(x, y, TILE, TILE);
+}
+
+function drawGarden() {
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      drawTile(r, c);
+    }
+  }
+}
+
+function drawTree(r, c) {
+  const x = c * TILE + TILE / 2;
+  const y = r * TILE + TILE / 2;
+  // Schatten
+  ctx.fillStyle = COLORS.shadow;
+  ctx.beginPath();
+  ctx.ellipse(x + 4, y + 6, 16, 8, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Stamm
+  ctx.fillStyle = COLORS.treeTrunk;
+  ctx.fillRect(x - 4, y, 8, 18);
+  // Krone
+  ctx.fillStyle = COLORS.tree;
+  ctx.beginPath();
+  ctx.arc(x, y - 8, 18, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#3a7a22';
+  ctx.beginPath();
+  ctx.arc(x - 6, y - 4, 12, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawBush(r, c) {
+  const x = c * TILE + TILE / 2;
+  const y = r * TILE + TILE / 2;
+  ctx.fillStyle = COLORS.shadow;
+  ctx.beginPath();
+  ctx.ellipse(x + 2, y + 8, 14, 6, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = COLORS.bush;
+  ctx.beginPath();
+  ctx.arc(x, y, 14, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.arc(x - 8, y + 4, 10, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.arc(x + 8, y + 4, 10, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawObjects() {
+  for (const obj of gardenObjects) {
+    if (obj.type === 'tree') drawTree(obj.r, obj.c);
+    else if (obj.type === 'bush') drawBush(obj.r, obj.c);
+  }
+}
+
+function drawEgg(egg, t) {
+  if (egg.collected) return;
+  const bob = Math.sin(t * 2 + egg.bob) * 3;
+  const x = egg.x, y = egg.y + bob;
+
+  ctx.fillStyle = COLORS.shadow;
+  ctx.beginPath();
+  ctx.ellipse(x + 2, egg.y + 14, 10, 4, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = COLORS.egg;
+  ctx.beginPath();
+  ctx.ellipse(x, y, 11, 14, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = COLORS.eggSpot;
+  ctx.beginPath();
+  ctx.ellipse(x - 2, y - 3, 5, 4, -0.4, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = '#d4a800';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.ellipse(x, y, 11, 14, 0, 0, Math.PI * 2);
+  ctx.stroke();
+}
+
+function drawPlayer(p, idx) {
+  const x = p.x, y = p.y;
+  const label = idx === 0 ? '1' : '2';
+
+  ctx.fillStyle = COLORS.shadow;
+  ctx.beginPath();
+  ctx.ellipse(x + 3, y + 18, 12, 5, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Körper
+  ctx.fillStyle = p.color;
+  ctx.beginPath();
+  ctx.roundRect(x - 10, y - 4, 20, 22, 6);
+  ctx.fill();
+
+  // Kopf
+  ctx.fillStyle = '#f5c5a0';
+  ctx.beginPath();
+  ctx.arc(x, y - 14, 11, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Augen
+  const eyeX = p.face > 0 ? x + 4 : x - 4;
+  ctx.fillStyle = '#222';
+  ctx.beginPath();
+  ctx.arc(eyeX, y - 15, 2.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Etikett
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 10px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(label, x, y + 10);
+
+  // Korb
+  ctx.fillStyle = '#c8a55a';
+  ctx.fillRect(x + (p.face > 0 ? 8 : -16), y - 2, 10, 12);
+  ctx.strokeStyle = '#7a5a20';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x + (p.face > 0 ? 8 : -16), y - 2, 10, 12);
+}
+
+// --- Game logic ---
+function handleInput() {
+  // Spieler 1: WASD
+  const p1 = players[0];
+  p1.dx = 0; p1.dy = 0;
+  if (keys['w'] || keys['W']) p1.dy = -PLAYER_SPEED;
+  if (keys['s'] || keys['S']) p1.dy = PLAYER_SPEED;
+  if (keys['a'] || keys['A']) { p1.dx = -PLAYER_SPEED; p1.face = -1; }
+  if (keys['d'] || keys['D']) { p1.dx = PLAYER_SPEED; p1.face = 1; }
+
+  if (players.length > 1) {
+    const p2 = players[1];
+    p2.dx = 0; p2.dy = 0;
+    if (keys['ArrowUp'])    p2.dy = -PLAYER_SPEED;
+    if (keys['ArrowDown'])  p2.dy = PLAYER_SPEED;
+    if (keys['ArrowLeft'])  { p2.dx = -PLAYER_SPEED; p2.face = -1; }
+    if (keys['ArrowRight']) { p2.dx = PLAYER_SPEED; p2.face = 1; }
+  }
+}
+
+function movePlayer(p) {
+  const nx = p.x + p.dx;
+  const ny = p.y + p.dy;
+  const margin = 14;
+
+  const cx = Math.floor(nx / TILE);
+  const cy = Math.floor(ny / TILE);
+  if (cx < 0 || cx >= COLS || cy < 0 || cy >= ROWS) return;
+
+  const blocked = gardenObjects.some(o => {
+    const ox = o.c * TILE + TILE / 2;
+    const oy = o.r * TILE + TILE / 2;
+    return Math.abs(nx - ox) < margin + 8 && Math.abs(ny - oy) < margin + 8;
+  });
+  if (blocked) return;
+
+  p.x = Math.max(margin, Math.min(COLS * TILE - margin, nx));
+  p.y = Math.max(margin, Math.min(ROWS * TILE - margin, ny));
+}
+
+function checkEggPickup(p) {
+  for (const egg of eggs) {
+    if (egg.collected) continue;
+    const dist = Math.hypot(p.x - egg.x, p.y - egg.y);
+    if (dist < 22) {
+      egg.collected = true;
+      p.score++;
+    }
+  }
+}
+
+function updateHUD() {
+  document.getElementById('p1-score').textContent = players[0].score;
+  if (players.length > 1) {
+    document.getElementById('p2-score').textContent = players[1].score;
+  }
+  const remaining = eggs.filter(e => !e.collected).length;
+  document.getElementById('egg-count').textContent = remaining;
+}
+
+function checkWin() {
+  return eggs.every(e => e.collected);
+}
+
+function showEndScreen() {
+  gameRunning = false;
+  cancelAnimationFrame(animId);
+  document.getElementById('game-screen').classList.add('hidden');
+  const end = document.getElementById('end-screen');
+  end.classList.remove('hidden');
+
+  const result = document.getElementById('result-text');
+  if (players.length === 1) {
+    result.innerHTML = `Du hast <strong>${players[0].score}</strong> Eier gesammelt! 🥚`;
+  } else {
+    const s1 = players[0].score, s2 = players[1].score;
+    let winner;
+    if (s1 > s2) winner = `<strong>Spieler 1</strong> gewinnt! 🎉`;
+    else if (s2 > s1) winner = `<strong>Spieler 2</strong> gewinnt! 🎉`;
+    else winner = `Unentschieden! 🤝`;
+    result.innerHTML = `Spieler 1: <strong>${s1}</strong> Eier &nbsp;|&nbsp; Spieler 2: <strong>${s2}</strong> Eier<br>${winner}`;
+  }
+}
+
+// --- Main loop ---
+function loop(ts) {
+  if (!gameRunning) return;
+  const t = ts / 1000;
+
+  handleInput();
+  for (const p of players) {
+    movePlayer(p);
+    checkEggPickup(p);
+  }
+  updateHUD();
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  drawGarden();
+  drawObjects();
+  for (const egg of eggs) drawEgg(egg, t);
+  for (let i = 0; i < players.length; i++) drawPlayer(players[i], i);
+
+  if (checkWin()) {
+    showEndScreen();
+    return;
+  }
+  animId = requestAnimationFrame(loop);
+}
+
+function startGame(count) {
+  playerCount = count;
+  document.getElementById('menu-screen').classList.add('hidden');
+  document.getElementById('end-screen').classList.add('hidden');
+  const gameScreen = document.getElementById('game-screen');
+  gameScreen.classList.remove('hidden');
+
+  canvas = document.getElementById('game-canvas');
+  canvas.width = COLS * TILE;
+  canvas.height = ROWS * TILE;
+  ctx = canvas.getContext('2d');
+
+  const p2hud = document.getElementById('p2-hud');
+  if (count === 2) p2hud.classList.remove('hidden');
+  else p2hud.classList.add('hidden');
+
+  buildGardenObjects();
+  spawnEggs();
+  makePlayers(count);
+  document.getElementById('p1-score').textContent = 0;
+  document.getElementById('p2-score').textContent = 0;
+  document.getElementById('egg-count').textContent = TOTAL_EGGS;
+
+  gameRunning = true;
+  animId = requestAnimationFrame(loop);
+}
+
+// --- Events ---
+document.addEventListener('keydown', e => {
+  keys[e.key] = true;
+  if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)) e.preventDefault();
+});
+document.addEventListener('keyup', e => { keys[e.key] = false; });
+
+document.getElementById('btn-1player').addEventListener('click', () => startGame(1));
+document.getElementById('btn-2player').addEventListener('click', () => startGame(2));
+document.getElementById('btn-restart').addEventListener('click', () => {
+  document.getElementById('end-screen').classList.add('hidden');
+  document.getElementById('menu-screen').classList.remove('hidden');
+});

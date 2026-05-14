@@ -1,0 +1,1 @@
+separate html, css and js files.
