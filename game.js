@@ -1,8 +1,9 @@
 const TILE = 40;
 const COLS = 24;
 const ROWS = 16;
-const TOTAL_EGGS = 20;
+const TOTAL_EGGS = 10;
 const PLAYER_SPEED = 3;
+const GAME_DURATION = 30;
 
 const COLORS = {
   grass:      '#4a8c2a',
@@ -27,6 +28,8 @@ let players = [];
 let eggs = [];
 let gardenObjects = [];
 let gameRunning = false;
+let timeLeft = GAME_DURATION;
+let lastTimestamp = null;
 
 // --- Layout ---
 const GARDEN = [];
@@ -305,6 +308,12 @@ function updateHUD() {
   }
   const remaining = eggs.filter(e => !e.collected).length;
   document.getElementById('egg-count').textContent = remaining;
+
+  const secs = Math.ceil(timeLeft);
+  document.getElementById('timer-count').textContent = secs;
+  const timerEl = document.getElementById('timer-display');
+  if (secs <= 10) timerEl.classList.add('urgent');
+  else timerEl.classList.remove('urgent');
 }
 
 function checkWin() {
@@ -336,6 +345,12 @@ function loop(ts) {
   if (!gameRunning) return;
   const t = ts / 1000;
 
+  if (lastTimestamp !== null) {
+    timeLeft -= (ts - lastTimestamp) / 1000;
+    if (timeLeft < 0) timeLeft = 0;
+  }
+  lastTimestamp = ts;
+
   handleInput();
   for (const p of players) {
     movePlayer(p);
@@ -349,7 +364,7 @@ function loop(ts) {
   for (const egg of eggs) drawEgg(egg, t);
   for (let i = 0; i < players.length; i++) drawPlayer(players[i], i);
 
-  if (checkWin()) {
+  if (checkWin() || timeLeft <= 0) {
     showEndScreen();
     return;
   }
@@ -363,8 +378,7 @@ function scaleCanvas() {
   const scaleY = wrapper.clientHeight / (ROWS * TILE);
   const scale = Math.min(scaleX, scaleY);
   const offsetX = (wrapper.clientWidth - COLS * TILE * scale) / 2;
-  const offsetY = (wrapper.clientHeight - ROWS * TILE * scale) / 2;
-  canvas.style.transform = `translate(${offsetX}px, ${offsetY}px) scale(${scale})`;
+  canvas.style.transform = `translate(${offsetX}px, 0px) scale(${scale})`;
 }
 
 function startGame(count) {
@@ -391,6 +405,8 @@ function startGame(count) {
   document.getElementById('p2-score').textContent = 0;
   document.getElementById('egg-count').textContent = TOTAL_EGGS;
 
+  timeLeft = GAME_DURATION;
+  lastTimestamp = null;
   gameRunning = true;
   animId = requestAnimationFrame(loop);
 }

@@ -118,13 +118,30 @@ h1 + p {
   opacity: 0.9;
 }
 
+#timer-display {
+  font-size: 1.1rem;
+  font-weight: bold;
+  margin-left: 16px;
+}
+
+#timer-display.urgent {
+  color: #ff4444;
+  animation: pulse 0.5s infinite alternate;
+}
+
+@keyframes pulse {
+  from { opacity: 1; }
+  to { opacity: 0.4; }
+}
+
 #canvas-wrapper {
   flex: 1;
   display: flex;
   justify-content: center;
-  align-items: center;
+  align-items: flex-start;
   overflow: hidden;
   width: 100%;
+  min-height: 0;
 }
 
 #game-canvas {
